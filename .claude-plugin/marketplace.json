@@ -1,0 +1,11 @@
+{
+  "name": "claude-workspace",
+  "owner": { "name": "sguan119" },
+  "plugins": [
+    {
+      "name": "quota-hud",
+      "source": "./plugins/quota-hud",
+      "description": "输入框上方显示 context 剩余、分支/worktree 和订阅额度，右下角显示当前模型和 effort level"
+    }
+  ]
+}
