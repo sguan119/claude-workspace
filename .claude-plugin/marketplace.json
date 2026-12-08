@@ -1,11 +1,12 @@
 {
-  "name": "claude-workspace",
+  "name": "sguan-workspace",
   "owner": { "name": "sguan119" },
+  "description": "sguan119 的 Claude Code 工作空间插件",
   "plugins": [
     {
-      "name": "quota-hud",
-      "source": "./plugins/quota-hud",
-      "description": "输入框上方显示 context 剩余、分支/worktree 和订阅额度，右下角显示当前模型和 effort level"
+      "name": "sguan-workspace",
+      "source": "./",
+      "description": "lean-skill + quota-hud"
     }
   ]
 }

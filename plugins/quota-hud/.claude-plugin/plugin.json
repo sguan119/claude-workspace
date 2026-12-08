@@ -1,6 +1,0 @@
-{
-  "name": "quota-hud",
-  "version": "0.2.0",
-  "description": "输入框上方显示 context 剩余、当前分支/worktree 和订阅额度（5 小时 / 7 天窗口），输入框右下角显示当前模型和 effort level",
-  "types": "./types/index.d.ts"
-}

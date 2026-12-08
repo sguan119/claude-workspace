@@ -15,7 +15,7 @@ export type Place = { branch: string; worktree: string | null } | null
 
 declare module 'claude-code' {
   interface PluginState {
-    'quota-hud': {
+    'sguan-workspace': {
       quota: Quota
       hud: Hud
       /** Percent of the context window still free; `null` before the first reading. */

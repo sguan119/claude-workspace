@@ -3,11 +3,11 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Hud, Limit, Place, Quota } from '../types'
 
-const quotaAtom = atom({ plugin: 'quota-hud', key: 'quota' } as const, null as Quota)
-const hudAtom = atom({ plugin: 'quota-hud', key: 'hud' } as const, { model: '', effort: null } as Hud)
-const nowAtom = atom({ plugin: 'quota-hud', key: 'now' } as const, 0)
-const contextLeftAtom = atom({ plugin: 'quota-hud', key: 'contextLeft' } as const, null as number | null)
-const placeAtom = atom({ plugin: 'quota-hud', key: 'place' } as const, null as Place)
+const quotaAtom = atom({ plugin: 'sguan-workspace', key: 'quota' } as const, null as Quota)
+const hudAtom = atom({ plugin: 'sguan-workspace', key: 'hud' } as const, { model: '', effort: null } as Hud)
+const nowAtom = atom({ plugin: 'sguan-workspace', key: 'now' } as const, 0)
+const contextLeftAtom = atom({ plugin: 'sguan-workspace', key: 'contextLeft' } as const, null as number | null)
+const placeAtom = atom({ plugin: 'sguan-workspace', key: 'place' } as const, null as Place)
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MINUTE = 60_000

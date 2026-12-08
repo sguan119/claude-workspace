@@ -20,7 +20,7 @@ function seed(on: Parameters<TestBody>[1]) {
 test('above the prompt: each quota window with its percent and reset', async ($, on) => {
   seed(on)
   const ui = await $.ui.mount({
-    plugin: 'quota-hud',
+    plugin: 'sguan-workspace',
     surface: 'terminal',
     component: 'AbovePrompt',
     props: {
@@ -50,7 +50,7 @@ test('above the prompt: each quota window with its percent and reset', async ($,
 })
 
 const ABOVE_PROMPT = {
-  plugin: 'quota-hud',
+  plugin: 'sguan-workspace',
   surface: 'terminal',
   component: 'AbovePrompt',
   props: {
@@ -95,7 +95,7 @@ test('bottom right: model and effort after the mode labels', async ($, on) => {
     return <Text dimColor>focus</Text>
   })
   const ui = await $.ui.mount({
-    plugin: 'quota-hud',
+    plugin: 'sguan-workspace',
     surface: 'terminal',
     component: 'SessionMode',
     props: { modes: ['focus'] },
