@@ -1,7 +1,7 @@
 {
   "name": "sguan-workspace",
-  "version": "0.1.0",
-  "description": "我的 Claude Code 工作空间：lean-skill（写精简 skill）+ quota-hud（输入框上方显示 context、分支和订阅额度，右下角显示模型和 effort）",
+  "version": "0.2.0",
+  "description": "我的 Claude Code 工作空间：lean-skill（写精简 skill）+ review-fix-loop（审查修复循环）+ quota-hud（输入框上方显示 context、分支和订阅额度，右下角显示模型和 effort）",
   "author": { "name": "sguan119" },
   "types": "./types/index.d.ts"
 }

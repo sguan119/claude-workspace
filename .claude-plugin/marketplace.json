@@ -6,7 +6,7 @@
     {
       "name": "sguan-workspace",
       "source": "./",
-      "description": "lean-skill + quota-hud"
+      "description": "lean-skill + review-fix-loop + quota-hud"
     }
   ]
 }
