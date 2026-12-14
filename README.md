@@ -15,11 +15,17 @@
 
 写或修改 skill 时，让它保持简短、只讲原则：保留目标、顺序、判断点和硬性限制，删掉模型默认就会做的事、假想情况的规则、模板和重复。说"写个 skill""精简 skill""skill 写得太细了"时会触发。
 
+### codex-call（skill）
+
+像用 subagent 一样把任务交给 OpenAI Codex（codex CLI）：Codex 在干净的上下文里运行，只看得到你写的任务，做完返回报告。说"让 codex 做""问问 codex"时会触发。
+
+需要本机装好并登录 Codex CLI（`npm i -g @openai/codex`）和 Python。注意：Codex 以 `danger-full-access` 运行，没有沙箱，能读写和执行任何东西。
+
 ### review-fix-loop（skill）
 
 代码审查的修复循环：Claude 找根因、定一条修完后必须成立的规则，通过 `codex-call` 交给 Codex 去修，再自己读 diff、跑测试、做新上下文的复审；修完一轮请求复审，三轮还有 Important 问题就停下来跟你商量。不自己批准或合并。
 
-依赖 `codex-call` skill 和本机装好的 Codex CLI。
+依赖上面的 `codex-call` skill。
 
 ### quota-hud（界面 hooks）
 
@@ -45,5 +51,5 @@
 .claude-plugin/   plugin.json + marketplace.json
 hooks/            quota-hud 的 hooks 模块和测试
 types/            hooks 用到的 state 类型
-skills/           lean-skill、review-fix-loop
+skills/           lean-skill、codex-call、review-fix-loop
 ```
