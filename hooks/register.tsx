@@ -1,16 +1,22 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Hud, Limit, Place, Quota } from '../types'
+import type { Hud, Limit, Quota, Workdir } from '../types'
 
 const quotaAtom = atom({ plugin: 'sguan-workspace', key: 'quota' } as const, null as Quota)
 const hudAtom = atom({ plugin: 'sguan-workspace', key: 'hud' } as const, { model: '', effort: null } as Hud)
 const nowAtom = atom({ plugin: 'sguan-workspace', key: 'now' } as const, 0)
-const contextLeftAtom = atom({ plugin: 'sguan-workspace', key: 'contextLeft' } as const, null as number | null)
-const placeAtom = atom({ plugin: 'sguan-workspace', key: 'place' } as const, null as Place)
+const contextTokensAtom = atom({ plugin: 'sguan-workspace', key: 'contextTokens' } as const, null as number | null)
+const workdirAtom = atom({ plugin: 'sguan-workspace', key: 'workdir' } as const, null as Workdir)
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MINUTE = 60_000
+/** The context budget the band measures against, in tokens. */
+const CONTEXT_BUDGET = 40_000
+
+/** Cool to hot: the higher the model or the deeper the effort, the redder. */
+const HEAT = ['#8fb573', '#d9b44a', '#ee8a3c', '#e8553a', '#ff2a2a']
+const MODEL_HEAT: Record<string, number> = { haiku: 0, sonnet: 1, opus: 3, fable: 4 }
 
 /** `claude-opus-5-5[1m]` → `Opus 5.5 1M`; anything else is shown as given. */
 function prettyModel(raw: string): string {
@@ -20,6 +26,11 @@ function prettyModel(raw: string): string {
   const family = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
   const version = m[3] ? `${m[2]}.${m[3]}` : m[2]
   return `${family} ${version}${/\[1m\]/i.test(raw) ? ' 1M' : ''}`
+}
+
+function modelHeat(model: string): number | undefined {
+  const family = /^(opus|sonnet|haiku|fable)\b/i.exec(model)?.[1]?.toLowerCase()
+  return family === undefined ? undefined : MODEL_HEAT[family]
 }
 
 function untilLabel(kind: string, resetsAt: string | undefined, now: number): string {
@@ -37,21 +48,27 @@ function untilLabel(kind: string, resetsAt: string | undefined, now: number): st
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
+/** `five_hour` → `5h`, `seven_day` → `7d`, `seven_day_opus` → `7d opus`. */
+function windowLabel(kind: string): string {
+  return kind
+    .replace(/^five_hour/, '5h')
+    .replace(/^seven_day/, '7d')
+    .replace(/_/g, ' ')
+}
+
 function pctColor(pct: number): string {
   return pct >= 80 ? 'error' : pct >= 50 ? 'warning' : 'success'
 }
 
-function effortColor(effort: string): string {
-  switch (effort) {
-    case 'low':
-      return 'subtle'
-    case 'medium':
-      return 'suggestion'
-    case 'high':
-      return 'warning'
-    default:
-      return 'claude'
-  }
+/** `850` → `850`, `8240` → `8.2k`, `31500` → `32k`. */
+function formatTokens(n: number): string {
+  if (n < 1000) return String(n)
+  if (n < 10_000) return `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  return `${Math.round(n / 1000)}k`
+}
+
+function formatPct(pct: number): string {
+  return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`
 }
 
 async function setHud($: EngineInterface, patch: Partial<Hud>): Promise<void> {
@@ -106,14 +123,14 @@ async function pollModel($: EngineInterface): Promise<void> {
   await setHud($, { model: prettyModel(raw) })
 }
 
-async function setContextLeft($: EngineInterface, percentUsed: number | undefined): Promise<void> {
-  const left = percentUsed === undefined ? null : Math.max(0, 100 - percentUsed)
-  if ((await read($, contextLeftAtom)) !== left) await update($, contextLeftAtom, () => left)
+async function setContextTokens($: EngineInterface, tokens: number | undefined): Promise<void> {
+  const value = tokens ?? null
+  if ((await read($, contextTokensAtom)) !== value) await update($, contextTokensAtom, () => value)
 }
 
 async function pollContext($: EngineInterface): Promise<void> {
   const { context } = await $.session.usage()
-  await setContextLeft($, context.percent)
+  await setContextTokens($, context.tokens)
 }
 
 function samePath(a: string, b: string): boolean {
@@ -121,20 +138,41 @@ function samePath(a: string, b: string): boolean {
   return norm(a) === norm(b)
 }
 
-async function pollPlace($: EngineInterface): Promise<void> {
-  const copy = await $.vcs.detect({ path: '.' })
-  const place: Place = copy
+function baseName(p: string): string {
+  return p.split(/[\\/]/).filter(Boolean).pop() ?? p
+}
+
+/**
+ * Whether `root` is a linked worktree. `mainRoot` can be unknown or echo
+ * `root`, so the `.git` file is the fallback: in a linked worktree it points
+ * into `<main>/.git/worktrees/`.
+ */
+async function isLinkedWorktree($: EngineInterface, root: string, mainRoot: string | null): Promise<boolean> {
+  if (mainRoot && !samePath(root, mainRoot)) return true
+  const dotGit = await $.fs.read(`${root}/.git`).catch(() => '')
+  return typeof dotGit === 'string' && /^gitdir:.*[\\/]worktrees[\\/]/m.test(dotGit)
+}
+
+async function pollWorkdir($: EngineInterface): Promise<void> {
+  // The session's own folder: it moves with EnterWorktree and /cd.
+  const cwd = await $.session.cwd()
+  const copy = await $.vcs.detect({ path: cwd })
+  const workdir: Workdir = copy
     ? {
+        folder: baseName(copy.root),
         branch: copy.branch ?? copy.revision?.slice(0, 7) ?? 'detached',
-        worktree:
-          copy.mainRoot && !samePath(copy.root, copy.mainRoot)
-            ? (copy.root.split(/[\\/]/).filter(Boolean).pop() ?? copy.root)
-            : null,
+        isWorktree: await isLinkedWorktree($, copy.root, copy.mainRoot),
       }
-    : null
-  const cur = await read($, placeAtom)
-  if (cur?.branch === place?.branch && cur?.worktree === place?.worktree) return
-  await update($, placeAtom, () => place)
+    : { folder: baseName(cwd), branch: null, isWorktree: false }
+  const cur = await read($, workdirAtom)
+  if (
+    cur?.folder === workdir.folder &&
+    cur?.branch === workdir.branch &&
+    cur?.isWorktree === workdir.isWorktree
+  ) {
+    return
+  }
+  await update($, workdirAtom, () => workdir)
 }
 
 export const register: Register = on => {
@@ -148,8 +186,8 @@ export const register: Register = on => {
     if (hud.effort === null) await setHud($, { effort: await configuredEffort($) })
 
     const usage = await $.session.usage()
-    await setContextLeft($, usage.context.percent)
-    await pollPlace($).catch(() => {})
+    await setContextTokens($, usage.context.tokens)
+    await pollWorkdir($).catch(() => {})
     if (usage.rateLimits.length > 0) {
       await update($, quotaAtom, () => ({ limits: usage.rateLimits.map(toLimit), isStale: false }))
     } else if ((await read($, quotaAtom)) === null) {
@@ -165,14 +203,14 @@ export const register: Register = on => {
       void tickNow($).catch(() => {})
       // Polled too: /clear, /compact, a checkout or a worktree switch can land between turns.
       void pollContext($).catch(() => {})
-      void pollPlace($).catch(() => {})
+      void pollWorkdir($).catch(() => {})
     })
 
     return result
   })
 
   on('turn.complete', async ($, e, next) => {
-    await pollPlace($).catch(() => {})
+    await pollWorkdir($).catch(() => {})
     return next(e)
   })
 
@@ -189,7 +227,7 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const limits = e.rateLimits.map(toLimit)
-    await setContextLeft($, e.context.percent)
+    await setContextTokens($, e.context.tokens)
     await update($, quotaAtom, prev =>
       limits.length === 0 && prev?.isStale ? prev : { limits, isStale: false },
     )
@@ -215,92 +253,130 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
-  // Above the prompt: the quota windows.
+  // Above the prompt: where the session works, the context budget, the quota windows.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
 
     const quota = await read($, quotaAtom)
     const now = await read($, nowAtom)
+    const tokens = await read($, contextTokensAtom)
+    const workdir = await read($, workdirAtom)
     const { Box, Text } = $.ui.resolve(e)
-    const columns = e.props.bodyColumns
+    const barWidth = e.props.bodyColumns >= 100 ? 10 : 6
 
-    const barWidth = columns >= 70 ? 10 : 6
-    const contextLeft = await read($, contextLeftAtom)
-    const place = await read($, placeAtom)
+    const bar = (pct: number, color: string) => {
+      const filled = Math.min(barWidth, Math.max(0, Math.round((pct / 100) * barWidth)))
+      return [
+        <Text key="on" color={color}>
+          {'█'.repeat(filled)}
+        </Text>,
+        <Text key="off" dimColor>
+          {'░'.repeat(barWidth - filled)}
+        </Text>,
+      ]
+    }
 
-    const contextColor = contextLeft === null ? 'subtle' : pctColor(100 - contextLeft)
-    const contextItem = (
-      <Text key="context" wrap="truncate-end">
-        <Text dimColor>context </Text>
-        <Text color={contextColor} bold>
-          {contextLeft === null ? '--%' : `${contextLeft}%`}
-        </Text>
-        <Text dimColor> left</Text>
-      </Text>
-    )
-    const placeItem = place ? (
-      <Text key="place" wrap="truncate-end">
-        <Text color="suggestion">⎇ {place.branch}</Text>
-        {place.worktree ? <Text dimColor> · worktree {place.worktree}</Text> : null}
-      </Text>
-    ) : (
-      <Text key="place" dimColor>
-        no git
-      </Text>
-    )
+    const items = []
 
-    // No reading yet: an empty bar until the first reply reports one.
-    if (quota === null) {
-      return (
-        <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
-          {contextItem}
-          {placeItem}
-          <Text key="empty" dimColor>
-            {'░'.repeat(barWidth)} --%
-          </Text>
-        </Box>
+    if (workdir) {
+      items.push(
+        <Text key="workdir" wrap="truncate-end">
+          {workdir.branch === null ? (
+            <Text dimColor>{workdir.folder} · no git</Text>
+          ) : workdir.isWorktree ? (
+            [
+              <Text key="branch" color="suggestion">
+                ⎇ {workdir.branch}
+              </Text>,
+              <Text key="sep" dimColor>
+                {' · '}
+              </Text>,
+              <Text key="wt" color="warning" bold>
+                worktree {workdir.folder}
+              </Text>,
+            ]
+          ) : (
+            [
+              <Text key="branch" color="suggestion">
+                ⎇ {workdir.branch}
+              </Text>,
+              <Text key="folder" dimColor>
+                {' · '}
+                {workdir.folder}
+              </Text>,
+            ]
+          )}
+        </Text>,
       )
+    }
+
+    const ctxPct = tokens === null ? 0 : (tokens / CONTEXT_BUDGET) * 100
+    const ctxColor = tokens === null ? 'subtle' : pctColor(ctxPct)
+    items.push(
+      <Text key="context" wrap="truncate-end">
+        <Text dimColor>ctx </Text>
+        {bar(ctxPct, ctxColor)}
+        <Text color={ctxColor} bold>
+          {' '}
+          {tokens === null ? '--' : formatTokens(tokens)}
+        </Text>
+        <Text dimColor>/{formatTokens(CONTEXT_BUDGET)}</Text>
+      </Text>,
+    )
+
+    if (quota === null) {
+      // No reading yet: an empty bar until the first reply reports one.
+      items.push(
+        <Text key="empty" dimColor>
+          quota {'░'.repeat(barWidth)} --%
+        </Text>,
+      )
+    } else {
+      for (const limit of quota.limits) {
+        const pct = Math.max(0, limit.percentUsed)
+        const color = quota.isStale ? 'subtle' : pctColor(pct)
+        items.push(
+          <Text key={limit.kind} wrap="truncate-end">
+            <Text dimColor>{windowLabel(limit.kind)} </Text>
+            {bar(pct, color)}
+            <Text color={color} bold>
+              {' '}
+              {formatPct(pct)}
+            </Text>
+            <Text dimColor>{untilLabel(limit.kind, limit.resetsAt, now)}</Text>
+          </Text>,
+        )
+      }
     }
 
     return (
       <Box flexDirection="row" flexWrap="wrap" columnGap={3}>
-        {contextItem}
-        {placeItem}
-        {quota.limits.map(limit => {
-          const pct = Math.max(0, limit.percentUsed)
-          const filled = Math.min(barWidth, Math.round((pct / 100) * barWidth))
-          const color = quota.isStale ? 'subtle' : pctColor(pct)
-          return (
-            <Text key={limit.kind} wrap="truncate-end">
-              <Text color={color}>{'█'.repeat(filled)}</Text>
-              <Text dimColor>{'░'.repeat(barWidth - filled)} </Text>
-              <Text color={color} bold>
-                {formatPct(pct)}
-              </Text>
-              <Text dimColor>{untilLabel(limit.kind, limit.resetsAt, now)}</Text>
-            </Text>
-          )
-        })}
+        {items}
       </Box>
     )
   })
 
-  // Bottom right of the prompt: model · effort, after any mode labels.
+  // Bottom right of the prompt: model · effort, after any mode labels; both
+  // redder the higher the model and the deeper the effort.
   on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
     const hud = await read($, hudAtom)
     if (!hud.model) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
     const beneath = await next(e)
+    const modelLevel = modelHeat(hud.model)
+    const effortLevel = hud.effort ? LEVELS.indexOf(hud.effort) : -1
     return (
       <Box flexDirection="row">
         {e.props.modes.length > 0 ? beneath : null}
         {e.props.modes.length > 0 ? <Text dimColor> · </Text> : null}
         <Text wrap="truncate-end">
-          <Text color="claude">{hud.model}</Text>
+          <Text color={modelLevel === undefined ? 'claude' : HEAT[modelLevel]} bold={(modelLevel ?? 0) >= 3}>
+            {hud.model}
+          </Text>
           <Text dimColor> · effort </Text>
           {hud.effort ? (
-            <Text color={effortColor(hud.effort)} bold>
+            <Text color={effortLevel < 0 ? 'claude' : HEAT[effortLevel]} bold={effortLevel >= 3}>
               {hud.effort}
             </Text>
           ) : (
@@ -314,8 +390,4 @@ export const register: Register = on => {
 
 function toLimit(l: { kind: string; percentUsed: number; resetsAt?: string }): Limit {
   return l.resetsAt ? { kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt } : { kind: l.kind, percentUsed: l.percentUsed }
-}
-
-function formatPct(pct: number): string {
-  return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}%`
 }

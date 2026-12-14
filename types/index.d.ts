@@ -10,18 +10,21 @@ export type Quota = { limits: Limit[]; isStale: boolean } | null
 /** What the prompt footer's right side shows. */
 export type Hud = { model: string; effort: string | null }
 
-/** The working copy: its branch (or short revision), and its name when it is a linked worktree. */
-export type Place = { branch: string; worktree: string | null } | null
+/**
+ * Where the session works: the working copy's folder name (the session
+ * folder's outside a repository), its branch or short revision (`null`
+ * outside a repository), and whether it is a linked worktree.
+ */
+export type Workdir = { folder: string; branch: string | null; isWorktree: boolean } | null
 
 declare module 'claude-code' {
   interface PluginState {
     'sguan-workspace': {
       quota: Quota
       hud: Hud
-      /** Percent of the context window still free; `null` before the first reading. */
-      contextLeft: number | null
-      /** `null` outside a repository. */
-      place: Place
+      /** Input tokens the last response was answered over; `null` before the first reading. */
+      contextTokens: number | null
+      workdir: Workdir
       /** Wall clock, in ms, rounded to the minute: drives the reset countdown. */
       now: number
     }
