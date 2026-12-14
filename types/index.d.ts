@@ -22,8 +22,11 @@ declare module 'claude-code' {
     'sguan-workspace': {
       quota: Quota
       hud: Hud
-      /** Input tokens the last response was answered over; `null` before the first reading. */
-      contextTokens: number | null
+      /**
+       * Input tokens the last response was answered over, and the model's
+       * context window; `null` before the first reading.
+       */
+      context: { tokens: number; window: number } | null
       workdir: Workdir
       /** Wall clock, in ms, rounded to the minute: drives the reset countdown. */
       now: number

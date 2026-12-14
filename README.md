@@ -26,12 +26,12 @@
 输入框上方一行（窄终端自动换行）：
 
 ```
-⎇ feat/hud · worktree wt-hud   ctx ███░░░░░░░ 12k/40k   5h ██████░░░░ 62% 19:00   7d ██░░░░░░░░ 23.5% Mon 19:00
+⎇ feat/hud · worktree wt-hud   context 28k left   ██████░░░░ 62% 19:00   ██░░░░░░░░ 23.5% Mon 19:00
 ```
 
 - 所在位置：分支 + 所在 worktree。linked worktree 高亮显示 `worktree <名字>`，主检出显示仓库目录名，不在仓库里显示 `<目录> · no git`。
-- context：按 40k token 预算算用量（改 `hooks/register.tsx` 里的 `CONTEXT_BUDGET`），过半变黄、80% 以上或超出变红。
-- 订阅额度：5 小时 / 7 天窗口的进度条、百分比和重置时间。
+- context：还剩多少 token。预算是模型 context 窗口的 40%（100k 窗口 → 40k，1M 窗口 → 400k，改 `hooks/register.tsx` 里的 `CONTEXT_SHARE`）；用过一半变黄，80% 以上变红，超出显示 `over`。
+- 订阅额度：左边 5 小时窗口、右边 7 天窗口，进度条、百分比和重置时间。
 
 输入框右下角：当前模型和 effort level，模型越高（Haiku → Sonnet → Opus → Fable）、effort 越深（low → max）颜色越红；`/model`、`/effort` 切换后立即更新。
 

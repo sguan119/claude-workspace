@@ -40,7 +40,7 @@ const SESSION_MODE = {
   props: { modes: [] },
 } as const
 
-test('above the prompt: each quota window labelled, with its percent and reset', async ($, on) => {
+test('above the prompt: each quota window with its percent and reset', async ($, on) => {
   seed(on)
   const ui = await $.ui.mount(ABOVE_PROMPT)
   const hhmm = (iso: string) => {
@@ -49,27 +49,34 @@ test('above the prompt: each quota window labelled, with its percent and reset',
   }
   // The 5-hour window shows the time alone, even on another day.
   expect((await ui.find({ type: 'Text', text: /62%/ }))?.text).toBe(
-    `5h ██████░░░░ 62% ${hhmm('2026-11-21T12:00:00Z')}`,
+    `██████░░░░ 62% ${hhmm('2026-11-21T12:00:00Z')}`,
   )
   const day = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date('2026-11-23T12:00:00Z').getDay()]
   expect((await ui.find({ type: 'Text', text: /23\.5%/ }))?.text).toBe(
-    `7d ██░░░░░░░░ 23.5% ${day} ${hhmm('2026-11-23T12:00:00Z')}`,
+    `██░░░░░░░░ 23.5% ${day} ${hhmm('2026-11-23T12:00:00Z')}`,
   )
   await ui.unmount()
 })
 
-test('above the prompt: context measured against a 40k budget', async ($, on) => {
-  seed(on, { contextTokens: 12_300 })
+test('above the prompt: context left of a budget that is 40% of the window', async ($, on) => {
+  seed(on, { context: { tokens: 12_300, window: 100_000 } })
+  const small = await $.ui.mount(ABOVE_PROMPT)
+  expect((await small.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 28k left')
+  await small.unmount()
+})
+
+test('above the prompt: a 1M window gives a 400k budget', async ($, on) => {
+  seed(on, { context: { tokens: 30_000, window: 1_000_000 } })
   const ui = await $.ui.mount(ABOVE_PROMPT)
-  expect((await ui.find({ type: 'Text', text: /^ctx/ }))?.text).toBe('ctx ███░░░░░░░ 12k/40k')
+  expect((await ui.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 370k left')
   await ui.unmount()
 })
 
-test('above the prompt: over the budget fills the bar and turns red', async ($, on) => {
-  seed(on, { contextTokens: 52_000 })
+test('above the prompt: over the budget says how far, in red', async ($, on) => {
+  seed(on, { context: { tokens: 52_000, window: 100_000 } })
   const ui = await $.ui.mount(ABOVE_PROMPT)
-  expect((await ui.find({ type: 'Text', text: /^ctx/ }))?.text).toBe('ctx ██████████ 52k/40k')
-  expect((await ui.find({ type: 'Text', text: /^ 52k$/ }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 12k over')
+  expect((await ui.find({ type: 'Text', text: /^12k$/ }))?.props.color).toBe('error')
   await ui.unmount()
 })
 

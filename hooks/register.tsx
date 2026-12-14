@@ -6,13 +6,16 @@ import type { Hud, Limit, Quota, Workdir } from '../types'
 const quotaAtom = atom({ plugin: 'sguan-workspace', key: 'quota' } as const, null as Quota)
 const hudAtom = atom({ plugin: 'sguan-workspace', key: 'hud' } as const, { model: '', effort: null } as Hud)
 const nowAtom = atom({ plugin: 'sguan-workspace', key: 'now' } as const, 0)
-const contextTokensAtom = atom({ plugin: 'sguan-workspace', key: 'contextTokens' } as const, null as number | null)
+const contextAtom = atom(
+  { plugin: 'sguan-workspace', key: 'context' } as const,
+  null as { tokens: number; window: number } | null,
+)
 const workdirAtom = atom({ plugin: 'sguan-workspace', key: 'workdir' } as const, null as Workdir)
 
 const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
 const MINUTE = 60_000
-/** The context budget the band measures against, in tokens. */
-const CONTEXT_BUDGET = 40_000
+/** The share of the model's context window the band counts as the budget: 100k → 40k, 1M → 400k. */
+const CONTEXT_SHARE = 0.4
 
 /** Cool to hot: the higher the model or the deeper the effort, the redder. */
 const HEAT = ['#8fb573', '#d9b44a', '#ee8a3c', '#e8553a', '#ff2a2a']
@@ -47,14 +50,6 @@ function untilLabel(kind: string, resetsAt: string | undefined, now: number): st
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-
-/** `five_hour` → `5h`, `seven_day` → `7d`, `seven_day_opus` → `7d opus`. */
-function windowLabel(kind: string): string {
-  return kind
-    .replace(/^five_hour/, '5h')
-    .replace(/^seven_day/, '7d')
-    .replace(/_/g, ' ')
-}
 
 function pctColor(pct: number): string {
   return pct >= 80 ? 'error' : pct >= 50 ? 'warning' : 'success'
@@ -123,14 +118,16 @@ async function pollModel($: EngineInterface): Promise<void> {
   await setHud($, { model: prettyModel(raw) })
 }
 
-async function setContextTokens($: EngineInterface, tokens: number | undefined): Promise<void> {
-  const value = tokens ?? null
-  if ((await read($, contextTokensAtom)) !== value) await update($, contextTokensAtom, () => value)
+async function setContext($: EngineInterface, usage: { tokens?: number; window: number }): Promise<void> {
+  const value = usage.tokens === undefined ? null : { tokens: usage.tokens, window: usage.window }
+  const cur = await read($, contextAtom)
+  if (cur?.tokens === value?.tokens && cur?.window === value?.window) return
+  await update($, contextAtom, () => value)
 }
 
 async function pollContext($: EngineInterface): Promise<void> {
   const { context } = await $.session.usage()
-  await setContextTokens($, context.tokens)
+  await setContext($, context)
 }
 
 function samePath(a: string, b: string): boolean {
@@ -186,7 +183,7 @@ export const register: Register = on => {
     if (hud.effort === null) await setHud($, { effort: await configuredEffort($) })
 
     const usage = await $.session.usage()
-    await setContextTokens($, usage.context.tokens)
+    await setContext($, usage.context)
     await pollWorkdir($).catch(() => {})
     if (usage.rateLimits.length > 0) {
       await update($, quotaAtom, () => ({ limits: usage.rateLimits.map(toLimit), isStale: false }))
@@ -227,7 +224,7 @@ export const register: Register = on => {
 
   on('session.measure', async ($, e, next) => {
     const limits = e.rateLimits.map(toLimit)
-    await setContextTokens($, e.context.tokens)
+    await setContext($, e.context)
     await update($, quotaAtom, prev =>
       limits.length === 0 && prev?.isStale ? prev : { limits, isStale: false },
     )
@@ -259,7 +256,7 @@ export const register: Register = on => {
 
     const quota = await read($, quotaAtom)
     const now = await read($, nowAtom)
-    const tokens = await read($, contextTokensAtom)
+    const context = await read($, contextAtom)
     const workdir = await read($, workdirAtom)
     const { Box, Text } = $.ui.resolve(e)
     const barWidth = e.props.bodyColumns >= 100 ? 10 : 6
@@ -310,17 +307,17 @@ export const register: Register = on => {
       )
     }
 
-    const ctxPct = tokens === null ? 0 : (tokens / CONTEXT_BUDGET) * 100
-    const ctxColor = tokens === null ? 'subtle' : pctColor(ctxPct)
+    // What is left of the budget: a share of the model's window.
+    const budget = context ? Math.round(context.window * CONTEXT_SHARE) : 0
+    const left = context ? budget - context.tokens : 0
+    const ctxColor = context ? pctColor((context.tokens / budget) * 100) : 'subtle'
     items.push(
       <Text key="context" wrap="truncate-end">
-        <Text dimColor>ctx </Text>
-        {bar(ctxPct, ctxColor)}
+        <Text dimColor>context </Text>
         <Text color={ctxColor} bold>
-          {' '}
-          {tokens === null ? '--' : formatTokens(tokens)}
+          {context ? formatTokens(Math.abs(left)) : '--'}
         </Text>
-        <Text dimColor>/{formatTokens(CONTEXT_BUDGET)}</Text>
+        <Text dimColor>{left < 0 ? ' over' : ' left'}</Text>
       </Text>,
     )
 
@@ -328,7 +325,7 @@ export const register: Register = on => {
       // No reading yet: an empty bar until the first reply reports one.
       items.push(
         <Text key="empty" dimColor>
-          quota {'░'.repeat(barWidth)} --%
+          {'░'.repeat(barWidth)} --%
         </Text>,
       )
     } else {
@@ -337,7 +334,6 @@ export const register: Register = on => {
         const color = quota.isStale ? 'subtle' : pctColor(pct)
         items.push(
           <Text key={limit.kind} wrap="truncate-end">
-            <Text dimColor>{windowLabel(limit.kind)} </Text>
             {bar(pct, color)}
             <Text color={color} bold>
               {' '}
