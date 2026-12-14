@@ -1,7 +1,7 @@
 {
   "name": "sguan-workspace",
-  "version": "0.3.1",
-  "description": "我的 Claude Code 工作空间：lean-skill（写精简 skill）+ review-fix-loop（审查修复循环）+ quota-hud（输入框上方显示 worktree / 分支、context 剩余（模型窗口的 40%）和订阅额度，右下角显示模型和 effort，越高越红）",
+  "version": "0.4.0",
+  "description": "我的 Claude Code 工作空间：lean-skill（写精简 skill）+ review-fix-loop（审查修复循环）+ quota-hud（输入框上方显示订阅额度，下方显示 worktree / 分支和 context 剩余，右下角显示模型和 effort，越高越红）",
   "author": {
     "name": "sguan119"
   },

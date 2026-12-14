@@ -250,29 +250,14 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
-  // Above the prompt: where the session works, the context budget, the quota windows.
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey) return next(e)
+  // Under the prompt, on the status line's row: where the session works and
+  // what is left of the context budget.
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
+    if (e.props.maxRows < 1) return next(e)
 
-    const quota = await read($, quotaAtom)
-    const now = await read($, nowAtom)
     const context = await read($, contextAtom)
     const workdir = await read($, workdirAtom)
     const { Box, Text } = $.ui.resolve(e)
-    const barWidth = e.props.bodyColumns >= 100 ? 10 : 6
-
-    const bar = (pct: number, color: string) => {
-      const filled = Math.min(barWidth, Math.max(0, Math.round((pct / 100) * barWidth)))
-      return [
-        <Text key="on" color={color}>
-          {'█'.repeat(filled)}
-        </Text>,
-        <Text key="off" dimColor>
-          {'░'.repeat(barWidth - filled)}
-        </Text>,
-      ]
-    }
-
     const items = []
 
     if (workdir) {
@@ -320,6 +305,44 @@ export const register: Register = on => {
         <Text dimColor>{left < 0 ? ' over' : ' left'}</Text>
       </Text>,
     )
+
+    const row = (
+      <Box key="hud" flexDirection="row" flexWrap="wrap" columnGap={3}>
+        {items}
+      </Box>
+    )
+    // A statusLine command or another mod keeps its rows, ours under them.
+    if (e.props.maxRows < 2) return row
+    return (
+      <Box flexDirection="column">
+        {await next(e)}
+        {row}
+      </Box>
+    )
+  })
+
+  // Above the prompt: the quota windows, 5-hour on the left, 7-day on the right.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
+
+    const quota = await read($, quotaAtom)
+    const now = await read($, nowAtom)
+    const { Box, Text } = $.ui.resolve(e)
+    const barWidth = e.props.bodyColumns >= 100 ? 10 : 6
+
+    const bar = (pct: number, color: string) => {
+      const filled = Math.min(barWidth, Math.max(0, Math.round((pct / 100) * barWidth)))
+      return [
+        <Text key="on" color={color}>
+          {'█'.repeat(filled)}
+        </Text>,
+        <Text key="off" dimColor>
+          {'░'.repeat(barWidth - filled)}
+        </Text>,
+      ]
+    }
+
+    const items = []
 
     if (quota === null) {
       // No reading yet: an empty bar until the first reply reports one.

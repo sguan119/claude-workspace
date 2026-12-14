@@ -33,6 +33,13 @@ const ABOVE_PROMPT = {
   },
 } as const
 
+const STATUS_LINE = {
+  plugin: 'sguan-workspace',
+  surface: 'terminal',
+  component: 'StatusLine',
+  props: { text: null, isManaged: false, isWorking: false, maxRows: 5, columns: 120 },
+} as const
+
 const SESSION_MODE = {
   plugin: 'sguan-workspace',
   surface: 'terminal',
@@ -58,46 +65,69 @@ test('above the prompt: each quota window with its percent and reset', async ($,
   await ui.unmount()
 })
 
-test('above the prompt: context left of a budget that is 40% of the window', async ($, on) => {
+test('under the prompt: context left of a budget that is 40% of the window', async ($, on) => {
   seed(on, { context: { tokens: 12_300, window: 100_000 } })
-  const small = await $.ui.mount(ABOVE_PROMPT)
+  const small = await $.ui.mount(STATUS_LINE)
   expect((await small.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 28k left')
   await small.unmount()
 })
 
-test('above the prompt: a 1M window gives a 400k budget', async ($, on) => {
+test('under the prompt: a 1M window gives a 400k budget', async ($, on) => {
   seed(on, { context: { tokens: 30_000, window: 1_000_000 } })
-  const ui = await $.ui.mount(ABOVE_PROMPT)
+  const ui = await $.ui.mount(STATUS_LINE)
   expect((await ui.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 370k left')
   await ui.unmount()
 })
 
-test('above the prompt: over the budget says how far, in red', async ($, on) => {
+test('under the prompt: over the budget says how far, in red', async ($, on) => {
   seed(on, { context: { tokens: 52_000, window: 100_000 } })
-  const ui = await $.ui.mount(ABOVE_PROMPT)
+  const ui = await $.ui.mount(STATUS_LINE)
   expect((await ui.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 12k over')
   expect((await ui.find({ type: 'Text', text: /^12k$/ }))?.props.color).toBe('error')
   await ui.unmount()
 })
 
-test('above the prompt: a linked worktree names itself', async ($, on) => {
+test('under the prompt: a linked worktree names itself', async ($, on) => {
   seed(on, { workdir: { folder: 'wt-hud', branch: 'feat/hud', isWorktree: true } })
-  const ui = await $.ui.mount(ABOVE_PROMPT)
+  const ui = await $.ui.mount(STATUS_LINE)
   expect((await ui.find({ type: 'Text', text: /⎇/ }))?.text).toBe('⎇ feat/hud · worktree wt-hud')
   await ui.unmount()
 })
 
-test('above the prompt: the main checkout names its folder, and no git outside a repository', async ($, on) => {
+test('under the prompt: the main checkout names its folder, and no git outside a repository', async ($, on) => {
   let workdir: unknown = { folder: 'claude-workspace', branch: 'main', isWorktree: false }
   on('state.get', (_, e) => ({ value: { value: e.key === 'workdir' ? workdir : SEEDED[e.key], version: 1 } }))
-  const inRepo = await $.ui.mount(ABOVE_PROMPT)
+  const inRepo = await $.ui.mount(STATUS_LINE)
   expect((await inRepo.find({ type: 'Text', text: /⎇/ }))?.text).toBe('⎇ main · claude-workspace')
   await inRepo.unmount()
 
   workdir = { folder: 'cursor_project', branch: null, isWorktree: false }
-  const outside = await $.ui.mount(ABOVE_PROMPT)
+  const outside = await $.ui.mount(STATUS_LINE)
   expect((await outside.find({ type: 'Text', text: /no git/ }))?.text).toBe('cursor_project · no git')
   await outside.unmount()
+})
+
+test('under the prompt: what is drawn beneath keeps its row, ours under it', async ($, on) => {
+  seed(on, { context: { tokens: 12_300, window: 100_000 } })
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text dimColor>my line</Text>
+  })
+  const ui = await $.ui.mount(STATUS_LINE)
+  expect((await ui.find({ type: 'Text', text: /^my line$/ }))?.text).toBe('my line')
+  expect((await ui.find({ type: 'Text', text: /^context/ }))?.text).toBe('context 28k left')
+  await ui.unmount()
+})
+
+test('above the prompt: only the quota windows', async ($, on) => {
+  seed(on, {
+    context: { tokens: 12_300, window: 100_000 },
+    workdir: { folder: 'wt-hud', branch: 'feat/hud', isWorktree: true },
+  })
+  const ui = await $.ui.mount(ABOVE_PROMPT)
+  expect(await ui.find({ type: 'Text', text: /context|⎇/ })).toBeUndefined()
+  expect(await ui.findAll({ type: 'Text', text: /%/ })).not.toHaveLength(0)
+  await ui.unmount()
 })
 
 test('bottom right: model and effort after the mode labels', async ($, on) => {

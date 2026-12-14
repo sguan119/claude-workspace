@@ -23,17 +23,21 @@
 
 ### quota-hud（界面 hooks）
 
-输入框上方一行（窄终端自动换行）：
+输入框周围三处：
 
 ```
-⎇ feat/hud · worktree wt-hud   context 28k left   ██████░░░░ 62% 19:00   ██░░░░░░░░ 23.5% Mon 19:00
+██████░░░░ 62% 19:00   ██░░░░░░░░ 23.5% Mon 19:00                 ← 输入框上方：订阅额度
+╭──────────────────────────────────────────────────────────╮
+│ >                                                        │
+╰──────────────────────────────────────────────────────────╯
+⎇ feat/hud · worktree wt-hud   context 28k left                    ← 输入框下方（状态栏行）
+? for shortcuts                             Opus 5.5 · effort xhigh  ← 右下角
 ```
 
-- 所在位置：分支 + 所在 worktree。linked worktree 高亮显示 `worktree <名字>`，主检出显示仓库目录名，不在仓库里显示 `<目录> · no git`。
-- context：还剩多少 token。预算是模型 context 窗口的 40%（100k 窗口 → 40k，1M 窗口 → 400k，改 `hooks/register.tsx` 里的 `CONTEXT_SHARE`）；用过一半变黄，80% 以上变红，超出显示 `over`。
-- 订阅额度：左边 5 小时窗口、右边 7 天窗口，进度条、百分比和重置时间。
-
-输入框右下角：当前模型和 effort level，模型越高（Haiku → Sonnet → Opus → Fable）、effort 越深（low → max）颜色越红；`/model`、`/effort` 切换后立即更新。
+- 上方，订阅额度：左边 5 小时窗口、右边 7 天窗口，进度条、百分比和重置时间。
+- 下方，所在位置：分支 + 所在 worktree。linked worktree 高亮显示 `worktree <名字>`，主检出显示仓库目录名，不在仓库里显示 `<目录> · no git`。自己配了 statusLine 命令的话，它照常显示，这一行在它下面。
+- 下方，context：还剩多少 token。预算是模型 context 窗口的 40%（100k 窗口 → 40k，1M 窗口 → 400k，改 `hooks/register.tsx` 里的 `CONTEXT_SHARE`）；用过一半变黄，80% 以上变红，超出显示 `over`。
+- 右下角：当前模型和 effort level，模型越高（Haiku → Sonnet → Opus → Fable）、effort 越深（low → max）颜色越红；`/model`、`/effort` 切换后立即更新。
 
 ## 结构
 
